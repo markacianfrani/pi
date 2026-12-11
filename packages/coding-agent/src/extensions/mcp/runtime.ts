@@ -28,9 +28,13 @@ import {
 	type ReadResourceResult,
 	type Resource,
 	type ResourceTemplate,
+	SKILLS_EXTENSION,
+	type Skill,
+	type SkillsSupport,
 	STATELESS_PROTOCOL_VERSION,
 	StdioTransport,
 	StreamableHttpTransport,
+	skillsSupport,
 } from "@earendil-works/pi-mcp";
 import {
 	type McpAuthProvider,
@@ -45,6 +49,7 @@ import type { McpServerEntry } from "./config.ts";
 import type { McpServerLog } from "./log.ts";
 import { createMcpAuthProvider, type McpOAuthCredentialStore } from "./oauth.ts";
 import type { McpResourceServer } from "./resources.ts";
+import type { McpSkillServer } from "./skills.ts";
 import type { McpToolCaller } from "./tools.ts";
 
 export { McpSignInCancelledError } from "@earendil-works/pi-mcp/oauth";
@@ -153,7 +158,7 @@ function listTemplates(client: McpClient, options: McpRequestOptions = {}): Prom
 }
 
 /** One configured server. Reconnects lazily when a call finds the connection gone. */
-export class McpServerConnection implements McpToolCaller, McpResourceServer {
+export class McpServerConnection implements McpToolCaller, McpResourceServer, McpSkillServer {
 	readonly entry: McpServerEntry;
 	state: ServerState = "connecting";
 	error: string | undefined;
@@ -163,6 +168,13 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 	 * not listed at connect: listing every resource can take long (a large drive, say).
 	 */
 	hasResources = false;
+	/** What the server declared for the Skills extension; undefined when it serves no skills. */
+	skillsSupport: SkillsSupport | undefined;
+	/**
+	 * The skills the server listed at connect (`skills/list`): entries only, never their files, which are
+	 * read when a skill is loaded. Empty when the server serves none or its config sets `skills: "off"`.
+	 */
+	skills: Skill[] = [];
 	/** Server instructions from `initialize`, describing its tools as a group. */
 	instructions: string | undefined;
 	/** Last OAuth challenge from the server; sign-in uses its resource metadata URL and scope. */
@@ -266,6 +278,13 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 
 	readResource(uri: string, options: McpRequestOptions): Promise<ReadResourceResult> {
 		return this.withClient((client) => client.readResource(uri, options), true);
+	}
+
+	/** The current entry of a skill; a listed entry of the same URI is replaced with it. */
+	async getSkill(uri: string, options: McpRequestOptions): Promise<Skill> {
+		const skill = await this.withClient((client) => client.getSkill(uri, options), true);
+		this.skills = this.skills.map((listed) => (listed.uri === uri ? skill : listed));
+		return skill;
 	}
 
 	resourcesPage(cursor: string | undefined, options: McpRequestOptions): Promise<ListResourcesResult> {
@@ -398,6 +417,8 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 			name: "pi",
 			version: VERSION,
 			protocol,
+			// Servers that serve skills declare the extension; declaring it too tells them this client reads them.
+			capabilities: { extensions: { [SKILLS_EXTENSION]: {} } },
 			requestTimeoutMs: this.timeoutMs,
 			...(connectTimeoutMs === undefined ? {} : { connectTimeoutMs: Math.min(connectTimeoutMs, this.timeoutMs) }),
 			roots: [{ uri: pathToFileURL(this.cwd).href, name: basename(this.cwd) }],
@@ -424,11 +445,14 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 			client.onClose(() => this.handleClientClose(client, stdio));
 			// Servers without the tools capability (prompts or resources only) do not answer tools/list.
 			const tools = client.serverCapabilities?.tools ? await client.listTools() : [];
+			const skills = await this.listSkills(client);
 			if (this.closed) throw new Error("shut down while connecting");
 			if (client.connectionState !== "connected") throw new Error("connection closed during setup");
 			this.client = client;
 			this.tools = tools;
 			this.hasResources = client.serverCapabilities?.resources !== undefined;
+			this.skillsSupport = skills.support;
+			this.skills = skills.skills;
 			this.instructions = client.instructions?.trim() || undefined;
 			this.state = "connected";
 			this.error = undefined;
@@ -446,6 +470,21 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 			throw error;
 		} finally {
 			this.shutdown.signal.removeEventListener("abort", closeClient);
+		}
+	}
+
+	/**
+	 * The server's skill entries, when it declared the Skills extension and the config does not turn
+	 * skills off. A failed listing leaves the server without skills rather than failing the connection.
+	 */
+	private async listSkills(client: McpClient): Promise<{ support: SkillsSupport | undefined; skills: Skill[] }> {
+		const support = this.entry.config.skills === "off" ? undefined : skillsSupport(client.serverCapabilities);
+		if (!support) return { support: undefined, skills: [] };
+		try {
+			return { support, skills: await client.listSkills() };
+		} catch (error) {
+			this.log?.write(this.entry.name, { level: "warning", data: `skills/list failed: ${errorMessage(error)}` });
+			return { support, skills: [] };
 		}
 	}
 

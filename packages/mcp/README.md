@@ -62,6 +62,10 @@ const result = await client.callTool("save_to_folder", args, {
 });
 ```
 
+#### Skills
+
+`listSkills()`, `getSkill(uri)`, and `readResourceDirectoryPage(uri, cursor?)` speak the [Skills extension](https://github.com/modelcontextprotocol/ext-skills) (`io.modelcontextprotocol/skills`): `skills/list`, `skills/get`, and `resources/directory/read`. Call them when `skillsSupport(client.serverCapabilities)` reports the server's declaration (and `directoryRead` for the last). `validateSkill()` checks entries from the wire; `listSkills()` leaves out malformed entries and reports them through `onError`. Skill files are ordinary resources: read them with `readResource()` and check them with `verifySkillFile(resourceContentBytes(contents), resource)` against the manifest entry. `resolveSkillReference()` resolves a relative reference in a `SKILL.md` against the skill root and refuses references that leave it. The client reads nothing on its own; when to fetch, approve, cache, and run is the host's decision.
+
 `listen(filter)` opens a `subscriptions/listen` stream, which such servers need to send notifications such as `notifications/tools/list_changed` to `onNotification` listeners. It resolves once the server acknowledged the stream, with the notification types it agreed to; `closed` settles when the stream ends and `close()` ends it.
 
 ### Stdio servers started elsewhere
@@ -226,6 +230,7 @@ const StdioEntrySchema = obj({ ...mcpStdioServerProperties, ...mcpServerBaseProp
 - stdio over a caller-provided pipe (`PipeTransport`)
 - server `ping` and `roots/list` requests
 - logging and tool-list-change notifications through the generic notification API
+- the Skills extension: `skills/list`, `skills/get`, `resources/directory/read`, entry validation, and file verification
 - OAuth protected-resource and authorization-server discovery
 - PKCE authorization code flow, dynamic client registration, token refresh (one refresh shared by concurrent 401s), and step-up authorization for `insufficient_scope`
 

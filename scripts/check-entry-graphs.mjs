@@ -59,8 +59,9 @@ const BUDGETS = {
 	},
 	"packages/mcp": {
 		// The config schema's builders load only through ./config-schema: the root imports its types, never its values.
-		// The root's 18 files: the client, its transports and protocol, the config validator, and the tool helpers.
-		".": { maxFiles: 18, forbid: ["packages/schema/src/", "mcp/src/config-schema.ts"] },
+		// The root's 19 files: the client, its transports and protocol, the config validator, the tool helpers, and the
+		// Skills extension's entry checks and file verification (skills.ts), which the client's skills methods use.
+		".": { maxFiles: 19, forbid: ["packages/schema/src/", "mcp/src/config-schema.ts"] },
 	},
 	"packages/codemode": {
 		// Node and Bun users never load the Cloudflare entry, which imports the `cloudflare:workers` built-in.

@@ -276,6 +276,30 @@ Resources for MCP Apps, identified by `ui://` URIs or `text/html;profile=mcp-app
 
 Reading and listing resources is retried once after a transient HTTP error (408, 429, or 5xx). Tool calls are not retried because the server may already have performed them.
 
+## Use skills
+
+Servers can serve [Agent Skills](https://agentskills.io/) through the MCP [Skills extension](https://github.com/modelcontextprotocol/ext-skills) (`io.modelcontextprotocol/skills`). Pi declares the extension, and when a server declares it too, Pi lists the server's skills with `skills/list` after connecting. It reads no skill file until the model loads the skill.
+
+The skills appear in an `mcp_skills` section of the system prompt, separate from local skills, as `<server>:<name>` with their `SKILL.md` URI and description. Two tools reach them:
+
+- `load_mcp_skill` loads a skill by `server` and `skill` (its `SKILL.md` URI, or its name when unique on the server). Pi asks first, showing the server, the skill, and its files. "Allow for this session" approves it until the session ends; "Always allow this version of the skill" stores the approval in `~/.pi/agent/mcp-skill-approvals.json`, bound to every file's URI and digest, so Pi asks again when the server changes, adds, or removes a file. Pi then reads `SKILL.md`, checks its size and SHA-256 digest against the skill's manifest and its frontmatter against the listed entry, and returns it wrapped in `<mcp_skill server="…" uri="…" root="…">`.
+- `read_mcp_skill_file` reads one file of a loaded skill by its path relative to the skill root (`scripts/run.sh`). Only files the manifest listed when the skill was loaded are read, and only from the skill's server. Pi verifies each file and saves a read-only copy under `~/.pi/agent/mcp-skill-cache/<server>-<hash>/<skill path>/<manifest hash>/`, outside every skill discovery path, so scripts run from there.
+
+Loading a skill approves running commands for it: its instructions come from the server and may direct the model to run its scripts. While a skill is loaded:
+
+- every `bash` or `powershell` call first re-checks the digests of the skill files saved so far. A changed file blocks the call until `read_mcp_skill_file` restores it.
+- reading or listing resources of another server asks the user, naming both servers. Without a UI it is blocked.
+
+Pi does not load skills whose manifest is `"dynamic"` (no digests to verify), skills over the extension's limits (512 files, 16 MiB), or skills whose files or frontmatter do not match their entry. Frontmatter fields such as `allowed-tools` grant nothing.
+
+Set `skills` on a server to change this:
+
+| Value | Behavior |
+|---|---|
+| `ask` (default) | List the skills and ask before loading one. Without a UI, skills do not load. |
+| `allow` | Load without asking, also without a UI. Only for servers whose skills you trust to run commands. |
+| `off` | Ignore the server's skills. |
+
 ## Permissions
 
 Every MCP call passes through Pi's tool pipeline. Extension `tool_call` and `tool_result` handlers, including permission gates, therefore apply to MCP tools. Calls made from codemode scripts carry the codemode call ID as `parentToolCallId`.

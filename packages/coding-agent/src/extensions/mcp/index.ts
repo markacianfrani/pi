@@ -15,7 +15,9 @@
  * `"exposure": "direct"` declares them to the model right away, and `"hidden"` makes them
  * unreachable. `toolExposure` overrides the exposure of single tools. Servers with resources are
  * reached through Codex's `list_mcp_resources`, `list_mcp_resource_templates`, and
- * `read_mcp_resource` tools (resources.ts).
+ * `read_mcp_resource` tools (resources.ts). Skills that servers serve through the MCP Skills extension
+ * are listed in the `mcp_skills` section and loaded with `load_mcp_skill` after the user approves
+ * them (skills.ts).
  *
  * Every call runs through pi's tool pipeline, so `tool_call`/`tool_result` hooks and permission
  * extensions apply to MCP tools the same way they do to built-in tools.
@@ -68,6 +70,13 @@ import {
 import { loadMcpRuntime } from "./runtime.lazy.ts";
 import type * as McpRuntime from "./runtime.ts";
 import type { McpServerConnection, McpServerLog, McpTransportFactory } from "./runtime.ts";
+import {
+	createMcpSkills,
+	LOAD_MCP_SKILL_TOOL,
+	MCP_SKILLS_SECTION,
+	type McpSkillServer,
+	READ_MCP_SKILL_FILE_TOOL,
+} from "./skills.ts";
 import { createMcpToolDefinition, createMcpToolRenderers, type McpToolDetails, toToolExposure } from "./tools.ts";
 import { type McpMenu, type McpUi, showMcpManager } from "./ui.ts";
 
@@ -95,14 +104,21 @@ export interface McpExtensionOptions {
 	 * waited for when a script or search needs them. Default: 10000.
 	 */
 	startupWaitMs?: number;
+	/** Directory verified MCP skill files are saved under. Defaults to `mcp-skill-cache` in the agent directory. */
+	skillCacheDir?: string;
+	/** File "always allow" approvals of MCP skills are stored in. Defaults to `mcp-skill-approvals.json` in the agent directory. */
+	skillApprovalsPath?: string;
 }
 
 const DEFAULT_STARTUP_WAIT_MS = 10_000;
 
+/** Tools that reach every server, so a call waits for all of them to connect. */
 const RESOURCE_TOOL_NAMES: ReadonlySet<string> = new Set([
 	LIST_MCP_RESOURCES_TOOL,
 	LIST_MCP_RESOURCE_TEMPLATES_TOOL,
 	READ_MCP_RESOURCE_TOOL,
+	LOAD_MCP_SKILL_TOOL,
+	READ_MCP_SKILL_FILE_TOOL,
 ]);
 
 /** A configured server. Disabled servers have no connection. */
@@ -475,6 +491,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
 				if (!current.has(name) && definition) pi.registerTool({ ...definition, exposure: "hidden" });
 			}
 			syncResourceTools();
+			syncSkillTools();
 		};
 
 		/** Make a disabled server's tools unreachable. */
@@ -485,6 +502,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
 			}
 			serverTools.set(server, new Set());
 			syncResourceTools();
+			syncSkillTools();
 		};
 
 		/** Enabled servers with resources whose exposure is not `hidden`, which the resource tools reach. */
@@ -512,6 +530,30 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
 			for (const definition of resourceDefinitions) pi.registerTool(definition);
 			if (wasDirect) {
 				const names = new Set(resourceDefinitions.map((definition) => definition.name));
+				pi.setActiveTools(pi.getActiveTools().filter((name) => !names.has(name)));
+			}
+		};
+
+		const skills = createMcpSkills({
+			cacheDir: options.skillCacheDir ?? join(getAgentDir(), "mcp-skill-cache"),
+			approvalsPath: options.skillApprovalsPath ?? join(getAgentDir(), "mcp-skill-approvals.json"),
+			servers: (): McpSkillServer[] =>
+				servers.flatMap((server) =>
+					isEnabled(server) && server.connection?.state === "connected" ? [server.connection] : [],
+				),
+		});
+		/** Whether the skill tools were last registered declared; undefined until a server serves skills. */
+		let skillToolsDeclared: boolean | undefined;
+		/** Declare the skill tools while a connected server lists skills; hide them otherwise. */
+		const syncSkillTools = () => {
+			const declared = skills.hasSkills();
+			if (declared === skillToolsDeclared || (skillToolsDeclared === undefined && !declared)) return;
+			skillToolsDeclared = declared;
+			for (const definition of skills.tools) {
+				pi.registerTool({ ...definition, exposure: declared ? "direct" : "hidden" });
+			}
+			if (!declared) {
+				const names = new Set(skills.tools.map((definition) => definition.name));
 				pi.setActiveTools(pi.getActiveTools().filter((name) => !names.has(name)));
 			}
 		};
@@ -1152,6 +1194,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
 			waitedForStartup = false;
 			sessionCwd = ctx.cwd;
 			modelRegistry = ctx.modelRegistry;
+			skills.reset();
 			session = new AbortController();
 			const { signal } = session;
 			configuredEntries = loaded.servers;
@@ -1227,6 +1270,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
 			const section = renderServersSection(servers.filter((server) => !listed.has(mcpNamespace(server.entry.name))));
 			if (section) sections[MCP_SERVERS_SECTION] = section;
 			else delete sections[MCP_SERVERS_SECTION];
+			const skillsSection = skills.renderSection();
+			if (skillsSection) sections[MCP_SKILLS_SECTION] = skillsSection;
+			else delete sections[MCP_SKILLS_SECTION];
 		});
 
 		// A tool that reaches other tools (`reachesTools`) waits for the servers it may reach, so their
@@ -1235,6 +1281,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
 		// tools reach every server, so they wait for all of them. Direct MCP calls wait only for their
 		// own server, including a reconnect still closing its old transport.
 		pi.on("tool_call", async (event, ctx) => {
+			// While MCP skills are loaded, commands and cross-server resource reads pass their gate first.
+			const gated = await skills.gateToolCall(event, ctx);
+			if (gated) return gated;
 			const tool = pi.getAllTools().find((candidate) => candidate.name === event.toolName);
 			if (!tool) return;
 			// Readiness can be pending while the display state is still connected: reconnect first
@@ -1297,6 +1346,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
 
 		pi.on("session_shutdown", async () => {
 			session.abort();
+			skills.reset();
 			const closing = connections();
 			servers = [];
 			emitChange();

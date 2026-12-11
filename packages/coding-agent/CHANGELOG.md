@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- MCP servers can serve skills through the MCP Skills extension (`io.modelcontextprotocol/skills`). Pi lists them in an `mcp_skills` section and loads one with `load_mcp_skill` after the user approves it; `read_mcp_skill_file` saves verified copies of its files, so its scripts can run. Approvals bind to the skill's file digests, commands re-check saved files, and reads across servers ask first. The server option `skills` (`ask`, `allow`, `off`) changes this. See [MCP servers](docs/mcp.md#use-skills)
+
 ### Fixed
 
 - Fixed llama.cpp thinking levels: models whose chat template reports reasoning effort levels (llama.cpp's `chat_template_caps.reasoning_effort_levels`, such as Qwen3.8 with `low`, `medium`, `xhigh`) now offer exactly those levels and send them as `reasoning_effort`, instead of only off and medium with the template's default effort; sleeping models keep their thinking levels, and unloaded models keep the levels a refresh found while they ran ([#10702](https://github.com/earendil-works/pi/issues/10702))

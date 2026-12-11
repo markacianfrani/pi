@@ -87,6 +87,28 @@ export {
 } from "./protocol/types.ts";
 export { createMcpResultSchema } from "./result-schema.ts";
 export {
+	DIRECTORY_MIME_TYPE,
+	MAX_SKILL_BYTES,
+	MAX_SKILL_RESOURCES,
+	type ReadResourceDirectoryResult,
+	resolveSkillReference,
+	resourceContentBytes,
+	SKILLS_EXTENSION,
+	type Skill,
+	type SkillFileVerification,
+	type SkillFrontmatter,
+	type SkillResource,
+	type SkillsSupport,
+	sha256Digest,
+	skillFilePath,
+	skillLimitProblem,
+	skillPath,
+	skillRootUri,
+	skillsSupport,
+	validateSkill,
+	verifySkillFile,
+} from "./skills.ts";
+export {
 	type McpPipe,
 	type McpPipeHandlers,
 	PipeTransport,

@@ -172,8 +172,12 @@ export function validateMcpServerConfig(name: string, raw: unknown): McpServerCo
 				: 'oauth.clientRegistration "cimd" requires oauth.callbackUrl on localhost or 127.0.0.1 with path /callback',
 	});
 	if (result.kind === "invalid") return result.error;
+	const { skills } = result.config;
 	const error =
 		checkExposures(result.config) ??
+		(skills !== undefined && skills !== "ask" && skills !== "allow" && skills !== "off"
+			? 'skills must be one of "ask", "allow", "off"'
+			: undefined) ??
 		(result.kind === "http" ? checkAuth(result.config.auth, result.config.url) : undefined);
 	if (error) return `server "${name}": ${error}`;
 	// The cast holds because pi's fields were checked above, which the types cannot express.

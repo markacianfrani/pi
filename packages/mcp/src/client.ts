@@ -51,6 +51,7 @@ import {
 	type SupportedProtocolVersion,
 	type Tool,
 } from "./protocol/types.ts";
+import { type ReadResourceDirectoryResult, type Skill, validateSkill } from "./skills.ts";
 import { jsonRpcErrorIn, McpHttpError } from "./transports/streamable-http.ts";
 import type { McpTransport } from "./transports/transport.ts";
 
@@ -549,6 +550,50 @@ export class McpClient {
 
 	async readResource(uri: string, options: McpRequestOptions = {}): Promise<ReadResourceResult> {
 		return validateReadResourceResult(await this.request("resources/read", { uri }, options));
+	}
+
+	/**
+	 * Every skill the server lists (`skills/list`, Skills extension), following `nextCursor`. Malformed
+	 * entries are left out and reported through `onError`: a host must not load them, and one bad entry
+	 * must not hide the others.
+	 */
+	async listSkills(options: McpRequestOptions = {}): Promise<Skill[]> {
+		const skills: Skill[] = [];
+		for (const item of await this.listAll("skills/list", "skills", () => true, options)) {
+			try {
+				skills.push(validateSkill(item));
+			} catch (error) {
+				this.emitError(new Error(`Excluded MCP skill: ${toError(error).message}`));
+			}
+		}
+		return skills;
+	}
+
+	/** The entry of the skill whose `SKILL.md` is at `uri` (`skills/get`, Skills extension). */
+	async getSkill(uri: string, options: McpRequestOptions = {}): Promise<Skill> {
+		const result = await this.request("skills/get", { uri }, options);
+		if (!isObject(result)) throw invalid("Invalid MCP skills/get result");
+		const skill = validateSkill(result.skill);
+		if (skill.uri !== uri) throw invalid(`MCP skills/get for ${uri} returned ${skill.uri}`);
+		return skill;
+	}
+
+	/**
+	 * One page of the direct children of the directory resource `uri` (`resources/directory/read`,
+	 * Skills extension). Only for servers that declared `directoryRead`.
+	 */
+	async readResourceDirectoryPage(
+		uri: string,
+		cursor?: string,
+		options: McpRequestOptions = {},
+	): Promise<ReadResourceDirectoryResult> {
+		const page = validateListPage(
+			"resources/directory/read",
+			"resources",
+			await this.request("resources/directory/read", { uri, ...(cursor === undefined ? {} : { cursor }) }, options),
+			isResource,
+		);
+		return { resources: page.items.map(toResource), ...pageCursor(page) };
 	}
 
 	private async listPage(

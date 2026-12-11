@@ -81,6 +81,24 @@
                     "description": "How tools reach the model."
                   },
                   "description": "Exposure of single tools, overriding `exposure`. Keys are tool names as the server offers them, or patterns where `*` matches any characters. An exact name wins over patterns; among patterns, the first match wins. hidden removes tools, so \"exposure\": \"hidden\" with overrides for a few tools exposes only those."
+                },
+                "skills": {
+                  "anyOf": [
+                    {
+                      "const": "ask",
+                      "description": "List the server's skills to the model and ask before loading one (default). Without a UI, skills do not load."
+                    },
+                    {
+                      "const": "allow",
+                      "description": "Load the server's skills without asking, also without a UI. Their instructions may run commands."
+                    },
+                    {
+                      "const": "off",
+                      "description": "Ignore the server's skills."
+                    }
+                  ],
+                  "description": "Skills the server serves through the MCP Skills extension (io.modelcontextprotocol/skills).",
+                  "default": "ask"
                 }
               },
               "required": [
@@ -174,6 +192,24 @@
                     "description": "How tools reach the model."
                   },
                   "description": "Exposure of single tools, overriding `exposure`. Keys are tool names as the server offers them, or patterns where `*` matches any characters. An exact name wins over patterns; among patterns, the first match wins. hidden removes tools, so \"exposure\": \"hidden\" with overrides for a few tools exposes only those."
+                },
+                "skills": {
+                  "anyOf": [
+                    {
+                      "const": "ask",
+                      "description": "List the server's skills to the model and ask before loading one (default). Without a UI, skills do not load."
+                    },
+                    {
+                      "const": "allow",
+                      "description": "Load the server's skills without asking, also without a UI. Their instructions may run commands."
+                    },
+                    {
+                      "const": "off",
+                      "description": "Ignore the server's skills."
+                    }
+                  ],
+                  "description": "Skills the server serves through the MCP Skills extension (io.modelcontextprotocol/skills).",
+                  "default": "ask"
                 }
               },
               "required": [

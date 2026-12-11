@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Skills extension (`io.modelcontextprotocol/skills`, SEP-2640): `McpClient.listSkills()`, `getSkill()`, and `readResourceDirectoryPage()`, with `skillsSupport()`, `validateSkill()`, `verifySkillFile()`, `resolveSkillReference()`, and the extension's limits
+
 ## [1.9.1] - 2026-12-10
 
 ### Fixed

@@ -103,6 +103,26 @@ function sharedServerFields() {
 		),
 		exposure: opt(mcpExposure({ description: "How the server's tools reach the model.", default: "codemode" })),
 		toolExposure: toolExposureField(),
+		skills: opt(
+			union(
+				[
+					lit("ask", {
+						description:
+							"List the server's skills to the model and ask before loading one (default). Without a UI, skills do not load.",
+					}),
+					lit("allow", {
+						description:
+							"Load the server's skills without asking, also without a UI. Their instructions may run commands.",
+					}),
+					lit("off", { description: "Ignore the server's skills." }),
+				],
+				{
+					description:
+						"Skills the server serves through the MCP Skills extension (io.modelcontextprotocol/skills).",
+					default: "ask",
+				},
+			),
+		),
 	};
 }
 
